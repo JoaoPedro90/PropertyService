@@ -3,6 +3,7 @@ using PropertyService.Application.DTOs;
 using PropertyService.Application.Interfaces;
 using PropertyService.Domain.Entities;
 using PropertyService.Infrastructure.Data;
+using Shared.Events;
 
 namespace PropertyService.Application.Service
 {
@@ -10,13 +11,16 @@ namespace PropertyService.Application.Service
     {
         private readonly IVerifyPropriedadeService _verifyPropriedadeService;
         private readonly AppDbContext _context;
+        private readonly ITalhaoEventsPublisher _publisher;
 
         public PropriedadeService(
             IVerifyPropriedadeService verifyPropriedadeService,
-            AppDbContext context)
+            AppDbContext context,
+            ITalhaoEventsPublisher publisher)
         {
             _verifyPropriedadeService = verifyPropriedadeService;
             _context = context;
+            _publisher = publisher;
         }
 
         public async Task<PropriedadeResponseDto> CreateAsync(PropriedadeRequestDto.CreatePropriedadeRequest request)
@@ -62,6 +66,22 @@ namespace PropertyService.Application.Service
 
             _context.Propriedades.Add(propriedade);
             await _context.SaveChangesAsync();
+
+            // Publica um evento por talhão criado, para outros serviços (ex: SensorService) saberem quais talhões existem.
+            foreach (var talhao in propriedade.Talhoes)
+            {
+                var evt = new TalhaoCreatedEvent(
+                    TalhaoId: talhao.Id,
+                    PropriedadeId: propriedade.Id,
+                    ProdutorId: propriedade.ProdutorId,
+                    NomeTalhao: talhao.Nome,
+                    AreaHa: talhao.AreaHa,
+                    Cultura: talhao.Cultura,
+                    TimestampUtc: DateTime.UtcNow
+                );
+
+                await _publisher.PublishTalhaoCreatedAsync(evt);
+            }
 
             return new PropriedadeResponseDto(
                 Id: propriedade.Id,
